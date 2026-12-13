@@ -14,6 +14,7 @@ m4_ifelse(UTF_8,{1},{;;;  -*- mode: scheme; coding: utf-8 -*-},{;;;  -*- mode: s
 ;;;
 ;;; Set the TARGET value to determine the environment in which the script will be
 ;;; run.  TARGET can be one of
+;;; * guile-3.0
 ;;; * guile-2.0
 ;;; * guile-1.8
 ;;; * mzscheme-4.1
@@ -31,6 +32,14 @@ m4_ifelse(UTF_8,{1},{;;;  -*- mode: scheme; coding: utf-8 -*-},{;;;  -*- mode: s
 ;;; using the UTF-8 character set and it will presume UTF-8
 ;;; functionality is present.  If it is not set, the script will be in
 ;;; US-ASCII
+;;;
+;;; If the {TEST_R7RS} define is set, extra chapters are appended that
+;;; exercise the token syntax added by R7RS-small: |vertical bar|
+;;; symbols, the R7RS peculiar identifiers, #true/#false, the R7RS
+;;; character names, string line continuations, bytevectors, datum
+;;; labels, nested block comments and the #!fold-case directives.
+;;; Those chapters come after all the others, so the test IDs of the
+;;; earlier chapters are the same whether or not they are enabled.
 ;;;
 
 m4_ifelse(TEST_R6RS,{1},{
@@ -53,6 +62,14 @@ m4_ifelse(TARGET, {guile-2.0}, {
 (use-modules (srfi srfi-1)
              (rnrs control))
 (read-enable 'r6rs-hex-escapes)
+})
+m4_ifelse(TARGET, {guile-3.0}, {
+(use-modules (srfi srfi-1))
+(read-enable 'r6rs-hex-escapes)
+m4_ifelse(TEST_R7RS,{1},{
+(read-enable 'r7rs-symbols)
+(print-enable 'r7rs-symbols)
+})
 })
 
 m4_ifelse(TARGET, {guile-1.8}, {
@@ -86,6 +103,11 @@ m4_ifelse(TARGET, {mit-gnu-scheme-9.0},{
 m4_ifdef({TEST_UNICODE},{
 m4_ifelse(TARGET, {guile-2.0}, {(setlocale LC_ALL "")})
 })
+m4_ifelse(TARGET, {guile-3.0}, {
+m4_ifelse(TEST_UNICODE,{1},{
+(set-port-encoding! (current-output-port) "UTF-8")
+})
+})
 
 (define (run-test)
   (make-chapter "Identifiers")
@@ -114,7 +136,33 @@ m4_ifelse(TARGET, {guile-2.0}, {(setlocale LC_ALL "")})
   (make-test (character))
 
   (make-chapter "R5RS Strings")
-  (make-test (t-string)))
+  (make-test (t-string))
+m4_ifelse(TEST_R7RS,{1},{
+  (make-chapter "R7RS Identifiers")
+  (make-test (r7rs-identifier))
+
+  (make-chapter "R7RS Booleans")
+  (make-test (r7rs-boolean))
+
+  (make-chapter "R7RS Decimal Numbers")
+  (make-test (r7rs-decimal))
+
+  (make-chapter "R7RS Characters")
+  (make-test (r7rs-character))
+
+  (make-chapter "R7RS Strings")
+  (make-test (r7rs-string))
+
+  (make-chapter "R7RS Bytevectors")
+  (make-test (r7rs-bytevector))
+
+  (make-chapter "R7RS Datum Labels")
+  (make-test (r7rs-datum-label))
+
+  (make-chapter "R7RS Comments and Directives")
+  (make-test (r7rs-comment))
+})
+  )
 
 (define *n* 1)
 
@@ -233,6 +281,27 @@ m4_ifelse(TARGET, {guile-2.0}, {
                  (display " : ")
                  (display (escape-controls d-string))
                  (newline))))
+})
+m4_ifelse(TARGET, {guile-3.0}, {
+;; In Guile 3, string ports hold Unicode text whatever the
+;; port-encoding fluid says, so no encoding needs to be set up here.
+(define (test n name)
+  (let* ((n-string (number->string n))
+         (val (false-if-exception (call-with-input-string name read)))
+         (d-string (call-with-output-string
+                     (lambda (port) (display val port))))
+         (w-string (call-with-output-string
+                     (lambda (port) (write val port)))))
+    (display (make-string (- 6 (string-length n-string)) #\space))
+    (display n)
+    (display ": ")
+    (display (escape-controls name))
+    (display (make-string (max 1 (- 16 (string-length name))) #\space))
+    (display " : ")
+    (display (escape-controls w-string))
+    (display " : ")
+    (display (escape-controls d-string))
+    (newline)))
 })
 m4_ifelse(TARGET, {guile-1.8}, {
 (define (test n name)
@@ -694,5 +763,147 @@ m4_ifelse(TEST_R6RS_UNICODE,{1},{
 })
   ))
 
-(run-test)
+m4_ifelse(TEST_R7RS,{1},{
+;;-----------------------------------------------------
+;; R7RS Identifiers
 
+(define (r7rs-identifier)
+  (append
+   (list-product '("'") (r7rs-peculiar-identifier))
+   (list-product '("'|") (r7rs-symbol-element) '("|"))
+   (list-product '("'|a") (r7rs-symbol-element) '("b|"))
+   (list "'||" "'|a b|" "'|A|" "'|1|" "'|+1|" "'|.|" "'|#t|"
+         "'|(|" "'|;|" "'|\"|")))
+
+;; <explicit sign> <sign subsequent> <subsequent>*
+;; <explicit sign> . <dot subsequent> <subsequent>*
+;; . <dot subsequent> <subsequent>*
+(define (r7rs-peculiar-identifier)
+  (append
+   (list-product '("+" "-") (r7rs-sign-subsequent))
+   (list-product '("+" "-") (r7rs-sign-subsequent) '("a" "1"))
+   (list-product '("+." "-." ".") (r7rs-dot-subsequent))
+   (list-product '("+." "-." ".") (r7rs-dot-subsequent) '("a" "1"))))
+
+(define (r7rs-sign-subsequent)
+  '("a" "Z" "!" "<" "~" "+" "-" "@"))
+
+(define (r7rs-dot-subsequent)
+  (append (r7rs-sign-subsequent) '(".")))
+
+;; Everything that may appear between vertical bars: any character
+;; but | and \, an inline hex escape, a mnemonic escape, or \|.
+(define (r7rs-symbol-element)
+  (append
+   (map (lambda (n)
+          (let ((c (integer->char n)))
+            (cond
+             ((char=? c #\|) "\\|")
+             ((char=? c #\\) "\\\\")
+             (else (string c)))))
+        (range 0 127))
+   (list "\\a" "\\b" "\\t" "\\n" "\\r")
+   (map (lambda (n)
+          (string-append "\\x" (number->string n 16) ";"))
+        (range 0 127))
+m4_ifelse(TEST_R6RS_UNICODE,{1},{
+   (category-Lu)
+   (category-Mn)
+   (category-Zs)
+   (list "\\x100;" "\\x1e00;" "\\x2f878;")
+},{
+   (list #f #f #f #f #f #f)
+})
+   ))
+
+m4_ifelse(TEST_R6RS_UNICODE,{1},{
+;; U+3000 IDEOGRAPHIC SPACE
+(define (category-Zs) (list (string (integer->char #x3000))))
+})
+
+;;-----------------------------------------------------
+;; R7RS Booleans
+
+(define (r7rs-boolean)
+  '("#true" "#false" "'#true" "'#false" "#TRUE" "#FALSE" "#True" "#False"
+    "#tru" "#fals" "#truex" "#t1" "#f1"))
+
+;;-----------------------------------------------------
+;; R7RS Decimal Numbers
+;;
+;; R7RS keeps only the 'e' exponent marker and drops the '#' digit
+;; placeholders of R5RS.
+
+(define (r7rs-decimal)
+  (list-product
+   '("" "#e" "#i" "#d" "#e#d" "#d#i")
+   '("" "+" "-")
+   '("1" "12" ".5" "1." "1.5")
+   '("" "e2" "E2" "e+2" "e-2" "e0" "e")))
+
+;;-----------------------------------------------------
+;; R7RS Characters
+
+(define (r7rs-character)
+  (append
+   (list-product '("#\\") (r7rs-character-name))
+   (list-product '("#\\") (map string-upcase (r7rs-character-name)))
+   (list "#\\x" "#\\X" "#\\x0" "#\\X41" "#\\x41;" "#\\xD800" "#\\x110000"
+         "#\\(" "#\\)" "#\\;" "#\\|")))
+
+(define (r7rs-character-name)
+  '("alarm" "backspace" "delete" "escape" "newline" "null"
+    "return" "space" "tab"))
+
+;;-----------------------------------------------------
+;; R7RS Strings
+
+(define (r7rs-string)
+  (append
+   (list-product '("\"") (r7rs-string-escape) '("\""))
+   (list-product '("\"a") (r7rs-line-continuation) '("b\""))))
+
+(define (r7rs-string-escape)
+  (list "\\a" "\\b" "\\t" "\\n" "\\r" "\\\"" "\\\\" "\\|"
+        "\\x41;" "\\X41;" "\\x0;" "\\x7f;" "\\xD800;" "\\x110000;"))
+
+;; \ <intraline whitespace>* <line ending> <intraline whitespace>*
+(define (r7rs-line-continuation)
+  (let ((nl (string #\newline))
+        (cr (string (integer->char 13)))
+        (tab (string #\tab)))
+    (list-product
+     '("\\")
+     (list "" " " tab)
+     (list nl (string-append cr nl) cr)
+     (list "" " " tab))))
+
+;;-----------------------------------------------------
+;; R7RS Bytevectors
+
+(define (r7rs-bytevector)
+  '("#u8()" "#u8(0)" "#u8(255)" "#u8(0 1 255)" "#u8( 1 2 )"
+    "#u8(#x10 #b11 #o7 #d9 #e1)" "#U8(1)" "'#u8(1 2)"
+    "#u8(256)" "#u8(-1)" "#u8(1.0)" "#u8(a)" "#u8(1 . 2)" "#u8"))
+
+;;-----------------------------------------------------
+;; R7RS Datum Labels
+;;
+;; Only acyclic data are used, so that a writer that does not
+;; support datum labels will not loop.
+
+(define (r7rs-datum-label)
+  '("#0=a" "#0=(a b)" "(#0=a #0#)" "(#1=(a) #1# #1#)"
+    "#(#0=\"x\" #0#)" "(#99=a #99#)" "(#0=a #1=b #1# #0#)" "#0#"))
+
+;;-----------------------------------------------------
+;; R7RS Comments and Directives
+
+(define (r7rs-comment)
+  '("#;1 2" "#; 1 2" "#;(1 2) 3" "#;#;1 2 3" "(1 #;2 3)"
+    "#|x|# 1" "#| x |# 1" "#|#|x|#|# 1" "#| #| x |# y |# 1" "(1 #|x|# 2)"
+    "#!fold-case ABC" "#!fold-case #\\NEWLINE" "#!fold-case |ABC|"
+    "#!no-fold-case ABC" "#!fold-case #!no-fold-case ABC"))
+})
+
+(run-test)

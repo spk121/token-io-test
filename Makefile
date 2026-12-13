@@ -6,12 +6,23 @@
 
 
 ## EDIT ME: choose a target
+target = guile-3.0
+# target = guile-2.0
 # target = guile-1.8
-target = guile-2.0
 # target = mzscheme-4.1
 # target = mit-gnu-scheme-9.0
 
 ## default parameters
+test_r7rs = 0
+
+ifeq ($(target), guile-3.0)
+cmd = guile --no-auto-compile -s
+utf_8 = 1
+test_r6rs = 1
+test_unicode = 1
+test_r7rs = 1
+endif
+
 ifeq ($(target), guile-1.8)
 cmd = guile -s
 utf_8 = 0
@@ -44,4 +55,16 @@ iotest.scm: gen-iotest.in
 	--define=UTF_8=$(utf_8) \
 	--define=TEST_R6RS=$(test_r6rs) \
 	--define=TEST_UNICODE=$(test_unicode) \
+	--define=TEST_R7RS=$(test_r7rs) \
 	gen-iotest.in > iotest.scm
+
+# Run the generated script and save what it prints, for example
+# output_guile_3_0.txt for target guile-3.0.
+output = output_$(subst .,_,$(subst -,_,$(target))).txt
+
+.PHONY: check clean
+check: iotest.scm
+	$(cmd) iotest.scm > $(output)
+
+clean:
+	rm -f iotest.scm

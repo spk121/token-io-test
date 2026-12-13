@@ -2,8 +2,8 @@
 DESCRIPTION
 
 This is a script that that tries to completely exercise all normative
-pathways in an R6RS Scheme token parser's number, character, symbol,
-and string processing.  It contains many unusual but valid Scheme
+pathways in an R6RS or R7RS Scheme token parser's number, character,
+symbol, and string processing.  It contains many unusual but valid Scheme
 tokens.  It is designed to be used for regression testing.
 
 To use it, run the scheme interpreter on the 'iotest.scm' file and
@@ -41,4 +41,33 @@ There is a makefile.  The makefile generates a Guile script.
 
 Before you run the makefile, you should edit it to set the scheme
 interpreter you are targeting as well as whether you want to test
-Unicode characters.
+Unicode characters.  The targets are guile-3.0 (the default),
+guile-2.0, guile-1.8, mzscheme-4.1 and mit-gnu-scheme-9.0.
+
+  make            generates iotest.scm
+  make check      generates iotest.scm, runs it, and saves the output
+                  in output_<target>.txt, e.g. output_guile_3_0.txt
+  make clean      removes iotest.scm
+
+R7RS
+
+When test_r7rs is 1 in the makefile (it is for guile-3.0), chapters
+are added after the R5RS/R6RS ones for the token syntax that R7RS-small
+adds: |vertical bar| symbols and their escapes, the R7RS peculiar
+identifiers (+a, .a, ..), #true and #false, decimal numbers with the
+'e' exponent marker, the R7RS character names (#\null, #\escape, ...),
+string escapes and line continuations, bytevectors (#u8(...)), datum
+labels (#0= and #0#), nested block comments, datum comments, and the
+#!fold-case and #!no-fold-case directives.  Because they come last,
+the test IDs of the earlier chapters do not change, so outputs from
+targets with and without the R7RS chapters can still be compared line
+by line.
+
+For guile-3.0 the script turns on Guile's r6rs-hex-escapes and
+r7rs-symbols read options, and the r7rs-symbols print option, so
+symbols that need quoting are written as |a b| rather than #{a b}#.
+
+As with the other chapters, a token that the reader rejects is shown
+as #f.  With Guile 3.0.9, for example, the datum label tests and the
+string line continuations that use a carriage return or trailing
+whitespace before the line ending all show #f.
